@@ -19,6 +19,8 @@ Edit Config.ahk (same section order as below), then Reload from tray.
 
 #Include *i %A_ScriptDir%\Config.ahk
 #Include %A_ScriptDir%\Spotify.ahk
+#Include %A_ScriptDir%\lib\TipStyles.ahk
+#Include %A_ScriptDir%\lib\Tip.ahk
 
 ; --- Runtime state (statics; no global spam) ---
 
@@ -53,9 +55,9 @@ class Cfg {
     ; 4. Tip
     static ShowVolumeTip := true
     static TipPosition := "bottom"
-    static TipDurationMs := 900
-    static TipOpacity := 230
-    static NowPlayingTipOn := "volume"
+    static TipDurationMs := 1200
+    static TipOpacity := 235
+    static TipStyle := "spotify"
     ; 5–8
     static AutoActivateDevice := true
     static ElevateMode := ""
@@ -333,165 +335,37 @@ DoSeek(DeltaMs) {
 }
 
 ; =============================================================================
-; 4. Tip
+; 4. Tip — see lib\Tip.ahk + lib\TipStyles.ahk
 ; =============================================================================
 
-class Tip {
-    static Window := 0
-    static Visible := false
-    static W := 0
-    static H := 0
-    static X := 0
-    static Y := 0
-    static MarginX := 14
-    static MarginY := 10
-    static FontName := "Segoe UI"
-    static FontSize := 11
-
-    static Show(Text) {
-        if !Cfg.ShowVolumeTip
-            return
-
-        if !Tip.Window {
-            ; WS_EX_NOACTIVATE | click-through | composited
-            Tip.Window := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x20 +E0x02000000")
-            Tip.Window.BackColor := "1A1A1A"
-            Tip.Window.MarginX := Tip.MarginX
-            Tip.Window.MarginY := Tip.MarginY
-            Tip.Window.SetFont("s" Tip.FontSize " cWhite", Tip.FontName)
-            Tip.Window.Add("Text", "vTipText Center BackgroundTrans", Text)
-            WinSetTransparent(Cfg.TipOpacity, Tip.Window)
-            Tip.Visible := false
-        }
-
-        Size := Tip.Measure(Text)
-        NeedW := Max(Size.w, 1) + Tip.MarginX * 2
-        NeedH := Max(Size.h, 1) + Tip.MarginY * 2
-
-        ; Prefetch width for "100%" so scrolling 2% → 100% doesn't resize
-        if RegExMatch(Text, "s)^Spotify  \d+%") {
-            Pad := Tip.Measure(RegExReplace(Text, "s)^(Spotify  )\d+%", "$1100"))
-            NeedW := Max(NeedW, Pad.w + Tip.MarginX * 2)
-            NeedH := Max(NeedH, Pad.h + Tip.MarginY * 2)
-        }
-
-        Ctrl := Tip.Window["TipText"]
-
-        ; Same size — text only (no Move = no flicker)
-        if Tip.Visible && NeedW <= Tip.W && NeedH <= Tip.H {
-            Ctrl.Value := Text
-            Tip.ScheduleHide()
-            return
-        }
-
-        if Tip.Visible {
-            Tip.W := Max(Tip.W, NeedW)
-            Tip.H := Max(Tip.H, NeedH)
-            Hwnd := Tip.Window.Hwnd
-            DllCall("SendMessage", "Ptr", Hwnd, "UInt", 0x000B, "Ptr", 0, "Ptr", 0) ; WM_SETREDRAW off
-            Ctrl.Value := Text
-            Ctrl.Move(Tip.MarginX, Tip.MarginY, Tip.W - Tip.MarginX * 2, Tip.H - Tip.MarginY * 2)
-            Tip.Window.Move(Tip.X, Tip.Y, Tip.W, Tip.H)
-            DllCall("SendMessage", "Ptr", Hwnd, "UInt", 0x000B, "Ptr", 1, "Ptr", 0) ; WM_SETREDRAW on
-            DllCall("RedrawWindow", "Ptr", Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
-        } else {
-            Tip.W := NeedW
-            Tip.H := NeedH
-            Tip.X := (A_ScreenWidth - Tip.W) // 2
-            switch Cfg.TipPosition {
-                case "top":
-                    Tip.Y := 80
-                case "center", "middle":
-                    Tip.Y := (A_ScreenHeight - Tip.H) // 2
-                default:
-                    Tip.Y := A_ScreenHeight - Tip.H - 80
-            }
-            Ctrl.Value := Text
-            Ctrl.Move(Tip.MarginX, Tip.MarginY, Tip.W - Tip.MarginX * 2, Tip.H - Tip.MarginY * 2)
-            Tip.Window.Show("NoActivate x" Tip.X " y" Tip.Y " w" Tip.W " h" Tip.H)
-            Tip.Visible := true
-        }
-        Tip.ScheduleHide()
-    }
-
-    ; SetTimer rejects bare class methods — wrap in a closure
-    static ScheduleHide() {
-        SetTimer((*) => Tip.Hide(), -Cfg.TipDurationMs)
-    }
-
-    static Hide(*) {
-        if Tip.Window
-            Tip.Window.Hide()
-        Tip.Visible := false
-    }
-
-    static Measure(Text) {
-        Hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
-        LogPixels := DllCall("GetDeviceCaps", "Ptr", Hdc, "Int", 90) ; LOGPIXELSY
-        Height := -DllCall("MulDiv", "Int", Tip.FontSize, "Int", LogPixels, "Int", 72)
-        HFont := DllCall(
-            "CreateFontW",
-            "Int", Height, "Int", 0, "Int", 0, "Int", 0, "Int", 400,
-            "UInt", 0, "UInt", 0, "UInt", 0, "UInt", 1, "UInt", 0, "UInt", 0, "UInt", 0, "UInt", 0,
-            "WStr", Tip.FontName, "Ptr"
-        )
-        Prev := DllCall("SelectObject", "Ptr", Hdc, "Ptr", HFont, "Ptr")
-
-        MaxW := 0
-        TotalH := 0
-        SizeBuf := Buffer(8, 0)
-        for Line in StrSplit(Text, "`n") {
-            DllCall("GetTextExtentPoint32W", "Ptr", Hdc, "WStr", Line, "Int", StrLen(Line), "Ptr", SizeBuf)
-            MaxW := Max(MaxW, NumGet(SizeBuf, 0, "Int"))
-            TotalH += NumGet(SizeBuf, 4, "Int")
-        }
-        if TotalH = 0 {
-            DllCall("GetTextExtentPoint32W", "Ptr", Hdc, "WStr", " ", "Int", 1, "Ptr", SizeBuf)
-            TotalH := NumGet(SizeBuf, 4, "Int")
-        }
-
-        DllCall("SelectObject", "Ptr", Hdc, "Ptr", Prev)
-        DllCall("DeleteObject", "Ptr", HFont)
-        DllCall("ReleaseDC", "Ptr", 0, "Ptr", Hdc)
-        return { w: MaxW, h: TotalH }
-    }
-}
-
 FormatVolumeTip(Level) {
-    Line := "Spotify  " Level "%"
-    if !NowPlayingEnabled("volume")
-        return Line
-    Np := Playback.hasCache ? FormatNowPlaying(Playback.cache) : ""
-    return Np = "" ? Line : Line "`n" Np
+    TipData := { kind: "volume", level: Level, title: "", artist: "" }
+    ; Theme decides whether track rows are shown (TipStyles.showTrack)
+    Parts := FormatNowPlayingParts(Playback.hasCache ? Playback.cache : false)
+    if IsObject(Parts) {
+        TipData.title := Parts.title
+        TipData.artist := Parts.artist
+    }
+    return TipData
 }
 
-FormatNowPlaying(Info) {
+FormatNowPlayingParts(Info) {
     if !IsObject(Info) || !IsObject(Info.Track) || Info.Track.name = ""
-        return ""
-    return Info.Track.artist != "" ? Info.Track.artist " — " Info.Track.name : Info.Track.name
+        return false
+    return {
+        title: Info.Track.name,
+        artist: Info.Track.artist != "" ? Info.Track.artist : ""
+    }
 }
 
 ShowNowPlayingFromCache(Force := false) {
     try {
         if Force
             Sleep(350) ; Spotify metadata lags briefly after skip
-        Text := FormatNowPlaying(FetchPlayback(Force))
-        if Text != ""
-            Tip.Show(Text)
+        Parts := FormatNowPlayingParts(FetchPlayback(Force))
+        if IsObject(Parts)
+            Tip.Show({ kind: "track", title: Parts.title, artist: Parts.artist })
     } catch {
-    }
-}
-
-NowPlayingEnabled(Context) {
-    switch Cfg.NowPlayingTipOn {
-        case "both", "all":
-            return true
-        case "volume":
-            return Context = "volume"
-        case "playback", "media":
-            return Context = "playback"
-        default:
-            return false
     }
 }
 
@@ -622,7 +496,7 @@ RunOnActiveDevice(Action, ShowNowPlaying := false) {
         }
         Action.Call(spoofy.Player)
         InvalidatePlaybackCache()
-        if ShowNowPlaying && NowPlayingEnabled("playback")
+        if ShowNowPlaying
             ShowNowPlayingFromCache(true)
     } catch as err
         Tip.Show(FriendlyError(err))
@@ -665,9 +539,9 @@ LoadConfig() {
     ; 4. Tip
     Cfg.ShowVolumeTip := ConfigBool("ShowVolumeTip", true)
     Cfg.TipPosition := ConfigLower("TipPosition", "bottom")
-    Cfg.TipDurationMs := ConfigInt("TipDurationMs", 900, 200)
-    Cfg.TipOpacity := ConfigInt("TipOpacity", 230, 50, 255)
-    Cfg.NowPlayingTipOn := NormalizeNowPlayingTip()
+    Cfg.TipDurationMs := ConfigInt("TipDurationMs", 1200, 200)
+    Cfg.TipOpacity := ConfigInt("TipOpacity", 235, 50, 255)
+    Cfg.TipStyle := NormalizeTipStyle()
     ; 5–8. Device / Games / Auth / Updates
     Cfg.AutoActivateDevice := ConfigBool("AutoActivateDevice", true)
     Cfg.ElevateMode := ElevateMode ?? ""
@@ -1006,17 +880,10 @@ ConfigInt(Name, Default, MinVal := unset, MaxVal := unset) {
     return Value
 }
 
-NormalizeNowPlayingTip() {
-    Value := StrLower(Trim(String(NowPlayingTipOn ?? "")))
-    if Value = "" {
-        if IsSet(ShowNowPlayingTip)
-            return ShowNowPlayingTip ? "playback" : "off"
-        return "volume"
-    }
-    if Value = "true" || Value = "1" || Value = "on"
-        return "both"
-    if Value = "false" || Value = "0" || Value = "none" || Value = "no"
-        return "off"
+NormalizeTipStyle() {
+    Value := StrLower(Trim(String(TipStyle ?? TipStyles.Default)))
+    if Value = "" || !TipStyles.All.Has(Value)
+        return TipStyles.Default
     return Value
 }
 

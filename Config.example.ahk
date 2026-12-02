@@ -40,11 +40,11 @@ SeekStepMs := 10000          ; 10000 = 10 seconds
 ; --- 4. On-screen tip -----------------------------------------
 ShowVolumeTip := true
 TipPosition := "bottom"       ; "bottom" | "top" | "center"
-TipDurationMs := 900
-TipOpacity := 230            ; 50–255
-; Artist — track under the tip:
-;   "volume" | "playback" | "both" | "off"
-NowPlayingTipOn := "volume"
+TipDurationMs := 1200         ; ms after last input before fade-out
+TipOpacity := 235            ; 50–255
+; Layout themes in lib/TipStyles.ahk (structure, not just colors):
+;   spotify | pill | osd | win11 | banner | hero | minimal
+TipStyle := "spotify"
 
 ; --- 5. Device ------------------------------------------------
 ; Transfer to a Connect device (or launch spotify:) if nothing is active.

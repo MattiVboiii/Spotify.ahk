@@ -40,7 +40,7 @@ Sections in `Config.ahk` match the comments in the file:
 | 1   | Volume   | keys, step size, scroll smoothing                           |
 | 2   | Playback | play/pause, next/prev, shuffle, repeat, like                |
 | 3   | Seek     | skip forward/back by N seconds                              |
-| 4   | Tip      | where the on-screen tip appears, show track name or not     |
+| 4   | Tip      | position, duration, `TipStyle` layout theme                 |
 | 5   | Device   | auto-connect / launch Spotify when idle                     |
 | 6   | Games    | `ElevateMode` for fullscreen                                |
 | 7   | Auth     | optional own Spotify app client id                          |
@@ -68,7 +68,7 @@ SeekStepMs := 10000   ; 10 seconds
 
 ; Tip
 TipPosition     := "bottom"   ; bottom | top | center
-NowPlayingTipOn := "volume"   ; volume | playback | both | off
+TipStyle        := "spotify"  ; spotify | pill | osd | win11 | banner | hero | minimal
 
 AutoActivateDevice := true
 ElevateMode := ""             ; "" | "uia" | "admin"
